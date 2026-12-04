@@ -19,6 +19,7 @@ from parsers.feed_handler import (
     read_last_entry_link, write_last_entry_link, get_new_feed_entries,
     entry_timestamp, read_last_entry_time, write_last_entry_time
 )
+from parsers import feed_handler
 from parsers.tracker_parser import parse_tracker_entry, resolve_full_image
 from services.steamgriddb import find_landscape_cover
 from services.homebrew_registry import register_tracker_homebrew, retry_tracker_homebrew
@@ -112,6 +113,23 @@ except FileNotFoundError as e:
     logger.error(f"Error initializing TitleDBManager: {e}")
     logger.warning("Screenshots from titledb will be unavailable.")
 
+FEED_DOWN_FILE = os.path.join("data", "feed_down.txt")  # local only, not synced to the Gist
+
+async def report_feed_state(error: Optional[str]):
+    """Alerts once when the feed goes down and once when it comes back, not on every run."""
+    was_down = os.path.exists(FEED_DOWN_FILE)
+    if error is None:
+        if was_down:
+            os.remove(FEED_DOWN_FILE)
+            await send_message_to_admin("✅ RuTracker feed is reachable again.")
+        return
+    if was_down:
+        logger.warning(f"Feed still unreachable ({error}); alert already sent.")
+        return
+    with atomic_open(FEED_DOWN_FILE) as f:
+        f.write(error)
+    await send_error_to_telegram(f"Failed to fetch or parse feed: {error}\nNo more alerts until it recovers.")
+
 async def main_loop():
     logger.info("-------------------------------------")
     logger.info("Starting RuTracker Feed Checker...")
@@ -134,7 +152,8 @@ async def main_loop():
             last_processed_link = await asyncio.to_thread(read_last_entry_link, last_entry_file_path)
             last_processed_time = await asyncio.to_thread(read_last_entry_time, last_entry_time_file_path)
             new_entries = await get_new_feed_entries(FEED_URL, last_processed_link, last_processed_time)
-            if new_entries is None: await send_error_to_telegram("Failed to fetch or parse feed."); return
+            await report_feed_state((feed_handler.last_error or "unknown error") if new_entries is None else None)
+            if new_entries is None: return
             if not new_entries: logger.info("No new feed entries found."); await send_message_to_admin("No new feed entries found."); return
             logger.info(f"Processing {len(new_entries)} new entries...")
             entries_to_process = new_entries

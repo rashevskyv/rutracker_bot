@@ -2,6 +2,12 @@
 
 All notable changes to the RuTracker Bot project will be documented in this file.
 
+## [v0.7.90] - 2026-12-04
+
+### Fixed
+- A feed outage sends one alert with the reason (for example `HTTP 522` or `TimeoutError()`), not one alert every 30 minutes. A second message comes when the feed is reachable again. The state is in the local file `data/feed_down.txt`, which is not synced to the Gist.
+- The feed log shows `repr()` of the error: a timeout has an empty text.
+
 ## [v0.7.89] - 2026-11-06
 
 ### Changed

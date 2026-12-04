@@ -75,7 +75,11 @@ def write_last_entry_time(file_path: str, timestamp: float):
     except Exception as e:
         logger.error(f"Error writing last entry time {file_path}: {e}")
 
+last_error: Optional[str] = None  # why the last get_new_feed_entries call returned None
+
 async def get_new_feed_entries(feed_url: str, last_entry_link: Optional[str], last_entry_time: Optional[float] = None, retries: int = 3, delay: int = 5) -> Optional[List[feedparser.FeedParserDict]]:
+    global last_error
+    last_error = None
     logger.info(f"Parsing feed from: {feed_url}")
     feed = None
     headers = {
@@ -106,12 +110,14 @@ async def get_new_feed_entries(feed_url: str, last_entry_link: Optional[str], la
 
         except aiohttp.ClientResponseError as e:
             logger.error(f"HTTP Error fetching feed {feed_url}: {e.status}")
+            last_error = f"HTTP {e.status}"
             if e.status >= 500 and attempt < retries - 1:
                 await asyncio.sleep(delay)
                 continue
             return None
         except Exception as e:
-            logger.error(f"Error parsing feed URL {feed_url} (Attempt {attempt + 1}/{retries}): {e}")
+            last_error = repr(e)  # a timeout has an empty str()
+            logger.error(f"Error parsing feed URL {feed_url} (Attempt {attempt + 1}/{retries}): {last_error}")
 
         if attempt < retries - 1:
             logger.info(f"Retrying feed parsing in {delay} seconds...")
